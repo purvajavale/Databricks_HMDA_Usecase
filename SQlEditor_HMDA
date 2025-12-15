@@ -1,0 +1,83 @@
+CREATE TABLE hmda_bronze (
+  lei STRING,
+  loan_application_id STRING,
+  loan_type INT,
+  loan_purpose INT,
+  loan_amount DOUBLE,
+  action_taken INT,
+  state STRING,
+  county STRING,
+  census_tract STRING,
+  applicant_income DOUBLE,
+  applicant_race STRING,
+  applicant_sex STRING
+)
+USING DELTA;
+
+INSERT INTO hmda_bronze VALUES
+('ABC123XYZ', '10001', 1, 1, 250000, 1, 'KY', 'Jefferson', '031200', 85000, 'White', 'Female'),
+('ABC123XYZ', '10002', 2, 3, 180000, 3, 'KY', 'Jefferson', '045600', 62000, 'Asian', 'Male'),
+('DEF456LMN', '20001', 1, 1, 320000, 1, 'CA', 'Alameda', '402300', 120000, 'Black', 'Female'),
+('DEF456LMN', '20002', 3, 2, 90000, 2, 'TX', 'Travis', '001900', 74000, 'White', 'Male'),
+('GHI789PQR', '30001', 1, 3, 410000, 5, 'NY', 'Kings', '028700', 98000, 'Hispanic', 'Female');
+
+SELECT * FROM hmda_bronze;
+
+CREATE OR REPLACE TABLE hmda_silver AS
+SELECT
+  lei,
+  loan_application_id,
+  CASE loan_type
+    WHEN 1 THEN 'Conventional'
+    WHEN 2 THEN 'FHA'
+    WHEN 3 THEN 'VA'
+    ELSE 'Other'
+  END AS loan_type,
+  CASE loan_purpose
+    WHEN 1 THEN 'Home Purchase'
+    WHEN 2 THEN 'Home Improvement'
+    WHEN 3 THEN 'Refinance'
+  END AS loan_purpose,
+  loan_amount,
+  CASE action_taken
+    WHEN 1 THEN 'Originated'
+    WHEN 2 THEN 'Approved Not Accepted'
+    WHEN 3 THEN 'Denied'
+    ELSE 'Other'
+  END AS action_taken,
+  state,
+  county,
+  applicant_income,
+  applicant_race,
+  applicant_sex
+FROM hmda_bronze;
+
+FORMAT_OPTIONS ('header' = 'true');
+
+CREATE OR REPLACE TABLE hmda_gold_approval_rate AS
+SELECT
+  state,
+  COUNT(*) AS total_apps,
+  SUM(CASE WHEN action_taken = 'Originated' THEN 1 ELSE 0 END) AS approved,
+  ROUND(approved / total_apps * 100, 2) AS approval_rate
+FROM hmda_silver
+GROUP BY state;
+
+CREATE OR REPLACE TABLE hmda_gold_avg_loan AS
+SELECT
+  loan_purpose,
+  ROUND(AVG(loan_amount), 2) AS avg_loan_amount
+FROM hmda_silver
+GROUP BY loan_purpose;
+
+CREATE OR REPLACE TABLE hmda_gold_denial_race AS
+SELECT
+  applicant_race,
+  COUNT(*) AS denied_count
+FROM hmda_silver
+WHERE action_taken = 'Denied'
+GROUP BY applicant_race;
+
+
+
+
